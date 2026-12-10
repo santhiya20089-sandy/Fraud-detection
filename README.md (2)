@@ -1,0 +1,57 @@
+# 🛡️ Real-Time Banking Fraud Detection
+
+AI-powered fraud detection platform: XGBoost model, SHAP explanations, FastAPI scoring service,
+Streamlit analyst dashboard, Prometheus metrics, drift monitoring and AWS Lambda support.
+
+## Results (time-based test set, synthetic data)
+| Metric | Target | Achieved |
+|---|---|---|
+| Fraud recall | > 80% | **82.1%** |
+| False positive rate | < 5% | **4.9%** |
+| Inference latency | < 100 ms | **~10 ms** |
+| PR-AUC | - | 0.668 |
+
+## How it works
+1. `train.py` builds transactions (amount, hour, type, merchant, country, device & IP risk), splits by time (no leakage), trains XGBoost with `scale_pos_weight` for class imbalance, and picks the threshold that maximises recall while keeping false positives under 5%.
+2. `scoring.py` returns a fraud probability and, for flagged transactions only, the top SHAP reasons (keeps latency low).
+3. `app.py` serves it as an API, `dashboard.py` as an analyst dashboard.
+
+## Files
+| File | Purpose |
+|---|---|
+| `features.py` | Data generator and feature engineering |
+| `train.py` | Train model, choose threshold, save `model.joblib` + `meta.json` |
+| `scoring.py` | Score and explain one transaction |
+| `app.py` | FastAPI: `POST /score`, `GET /health`, `GET /metrics` |
+| `dashboard.py` | Streamlit dashboard |
+| `drift.py` | Drift check using Population Stability Index (PSI) |
+| `lambda_handler.py` | AWS Lambda entry point |
+| `Dockerfile` / `Dockerfile.lambda` | Containers for the API and for Lambda |
+
+## Run
+```bash
+pip install -r requirements.txt
+python train.py
+uvicorn app:app --reload          # API docs at /docs
+streamlit run dashboard.py        # dashboard
+python drift.py                   # drift check
+```
+
+## Example API request
+```bash
+curl -X POST localhost:8000/score -H "Content-Type: application/json" \
+ -d '{"amount":4000,"hour":3,"tx_type":"transfer","merchant":"gambling","country":"NG","device_risk":0.9,"ip_risk":0.85}'
+```
+Response: `{"fraud_probability":1.0,"flagged":true,"reasons":[{"feature":"ip_risk",...}]}`
+
+## Monitoring
+- **Prometheus:** the API exposes `fraud_requests_total`, `fraud_flagged_total` and `fraud_latency_seconds` at `/metrics`. Point Prometheus at it and chart the metrics in Grafana.
+- **Drift:** `python drift.py` compares new data to training data. PSI < 0.1 stable, 0.1-0.25 moderate, > 0.25 retrain.
+
+## Deploy
+- **EC2:** `docker build -t fraud-api . && docker run -p 8000:8000 fraud-api`
+- **Lambda:** build `Dockerfile.lambda`, push to Amazon ECR, create a Lambda from the image, and connect it to API Gateway. Store model artifacts in S3.
+
+## Limitations and next steps
+- Uses synthetic data. Replace `generate_data` with the IEEE-CIS or Kaggle dataset for real-world results.
+- Future upgrades: Isolation Forest / autoencoders, graph neural networks for fraud rings, online learning with River, federated learning.
